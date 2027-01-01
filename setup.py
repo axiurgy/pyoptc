@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from setuptools import setup
+from setuptools import Distribution, setup
 from setuptools.command.build_py import build_py as _build_py
 
 try:
@@ -72,9 +72,17 @@ class AbiAgnosticBdistWheel(_bdist_wheel):
         return ("py3", "none", plat)
 
 
+class BinaryDistribution(Distribution):
+    """Force platlib wheel layout so auditwheel accepts the bundled native cdylib."""
+
+    def has_ext_modules(self) -> bool:
+        return True
+
+
 setup(
+    distclass=BinaryDistribution,
     cmdclass={
         "build_py": BuildPyWithNative,
         "bdist_wheel": AbiAgnosticBdistWheel,
-    }
+    },
 )
