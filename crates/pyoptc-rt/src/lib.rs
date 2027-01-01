@@ -10,6 +10,7 @@ pub const RT_ERR_ZERO_DIV: i32 = 2;
 pub const RT_ERR_OVERFLOW: i32 = 3;
 pub const RT_ERR_RANGE_STEP: i32 = 4;
 pub const RT_ERR_RECURSION: i32 = 5;
+pub const RT_ERR_VALUE: i32 = 6;
 
 pub const MAX_CALL_DEPTH: u32 = 1000;
 
@@ -113,9 +114,15 @@ pub extern "C" fn pyopt_mod_i64(a: i64, b: i64) -> i64 {
 }
 
 /// Python-exact integer power for non-negative exponents (`base ** exp`).
+/// Traps with `RT_ERR_ZERO_DIV` on `0 ** neg` and `RT_ERR_VALUE` on other negative exponents.
 #[no_mangle]
 pub extern "C" fn pyopt_pow_i64(mut base: i64, mut exp: i64) -> i64 {
     if exp < 0 {
+        if base == 0 {
+            pyopt_rt_set_error(RT_ERR_ZERO_DIV);
+        } else {
+            pyopt_rt_set_error(RT_ERR_VALUE);
+        }
         return 0;
     }
     let mut acc: i64 = 1;
@@ -153,8 +160,16 @@ mod tests {
 
     #[test]
     fn python_pow_basic() {
+        pyopt_rt_clear_error();
         assert_eq!(pyopt_pow_i64(2, 10), 1024);
         assert_eq!(pyopt_pow_i64(3, 0), 1);
         assert_eq!(pyopt_pow_i64(-2, 3), -8);
+        assert_eq!(pyopt_rt_take_error(), RT_ERR_NONE);
+
+        assert_eq!(pyopt_pow_i64(2, -1), 0);
+        assert_eq!(pyopt_rt_take_error(), RT_ERR_VALUE);
+
+        assert_eq!(pyopt_pow_i64(0, -1), 0);
+        assert_eq!(pyopt_rt_take_error(), RT_ERR_ZERO_DIV);
     }
 }

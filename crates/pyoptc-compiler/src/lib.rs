@@ -8,7 +8,7 @@ pub mod types;
 pub use codegen::CompiledEngine;
 pub use pyoptc_rt::{
     pyopt_rt_clear_error, pyopt_rt_take_error, RT_ERR_INDEX, RT_ERR_NONE, RT_ERR_OVERFLOW,
-    RT_ERR_RANGE_STEP, RT_ERR_RECURSION, RT_ERR_ZERO_DIV,
+    RT_ERR_RANGE_STEP, RT_ERR_RECURSION, RT_ERR_VALUE, RT_ERR_ZERO_DIV,
 };
 pub use types::{DiagLevel, Diagnostic, FnSig, Param, PyType};
 

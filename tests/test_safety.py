@@ -276,6 +276,90 @@ class PyOptcSafetyTests(unittest.TestCase):
             )
             auto.run_script(str(script), [])
 
+    def test_aliasing_neg_pow_float_div_shifts_and_strict_types(self) -> None:
+        @pyoptc.compile
+        def update_alias(a: list[int], b: list[int]) -> int:
+            a[0] = 99
+            return b[0]
+
+        x_list = [10, 20]
+        self.assertEqual(update_alias(x_list, x_list), 99)
+        self.assertEqual(x_list, [99, 20])
+
+        x_arr = np.array([10, 20], dtype=np.int64)
+        self.assertEqual(update_alias(x_arr, x_arr), 99)
+        self.assertEqual(int(x_arr[0]), 99)
+
+        ro_arr = np.array([10, 20], dtype=np.int64)
+        ro_arr.flags.writeable = False
+        with self.assertRaises(ValueError):
+            update_alias(ro_arr, ro_arr)
+
+        @pyoptc.compile
+        def ipow(a: int, b: int) -> int:
+            return a ** b
+
+        with self.assertRaises(ValueError):
+            ipow(2, -1)
+        with self.assertRaises(ZeroDivisionError):
+            ipow(0, -1)
+
+        @pyoptc.compile
+        def fdiv(a: float, b: float) -> float:
+            return a / b
+
+        @pyoptc.compile
+        def ffdiv(a: float, b: float) -> float:
+            return a // b
+
+        with self.assertRaises(ZeroDivisionError):
+            fdiv(1.0, 0.0)
+        with self.assertRaises(ZeroDivisionError):
+            ffdiv(1.0, 0.0)
+        self.assertEqual(ffdiv(-7.0, 2.0), -4.0)
+
+        @pyoptc.compile
+        def shl(a: int, b: int) -> int:
+            return a << b
+
+        @pyoptc.compile
+        def shr(a: int, b: int) -> int:
+            return a >> b
+
+        with self.assertRaises(ValueError):
+            shl(1, -1)
+        with self.assertRaises(ValueError):
+            shr(8, -1)
+        self.assertEqual(shl(1, 64), 0)
+        self.assertEqual(shr(-8, 100), -1)
+
+        @pyoptc.compile
+        def add_int(a: int, b: int) -> int:
+            return a + b
+
+        with self.assertRaises(TypeError):
+            add_int(3.9, 1)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            add_int("42", 1)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            fdiv("3.14", 1.0)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            update_alias([1.9], [2])  # type: ignore[list-item]
+
+        @pyoptc.compile
+        def float_to_int(x: float) -> int:
+            return int(x)
+
+        self.assertEqual(float_to_int(-3.9), -3)
+        with self.assertRaises(ValueError):
+            float_to_int(float("nan"))
+        with self.assertRaises(OverflowError):
+            float_to_int(float("inf"))
+        with self.assertRaises(OverflowError):
+            float_to_int(float("-inf"))
+        with self.assertRaises(OverflowError):
+            float_to_int(1e20)
+
 
 if __name__ == "__main__":
     unittest.main()

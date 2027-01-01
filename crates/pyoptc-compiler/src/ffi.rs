@@ -51,6 +51,9 @@ pub extern "C" fn pyopt_clear_rt_error() {
 
 /// Compiles Python source into native machine code via Cranelift JIT.
 /// Returns an opaque handle to `CompiledEngine`, or null on error (call `pyopt_last_error`).
+///
+/// # Safety
+/// `source` must be either null or a valid pointer to a NUL-terminated C string.
 #[no_mangle]
 pub unsafe extern "C" fn pyopt_compile_source(source: *const c_char) -> *mut CompiledEngine {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -89,6 +92,9 @@ pub unsafe extern "C" fn pyopt_compile_source(source: *const c_char) -> *mut Com
 
 /// Checks Python source for v1 static subset compatibility without compiling.
 /// Returns 0 if OK, non-zero if errors occurred (details in `pyopt_last_error`).
+///
+/// # Safety
+/// `source` must be either null or a valid pointer to a NUL-terminated C string.
 #[no_mangle]
 pub unsafe extern "C" fn pyopt_check_source(source: *const c_char) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -126,6 +132,10 @@ pub unsafe extern "C" fn pyopt_check_source(source: *const c_char) -> i32 {
 
 /// Looks up a compiled native function pointer by name.
 /// Returns null if not found.
+///
+/// # Safety
+/// `engine` must be null or a valid pointer returned by `pyopt_compile_source` that has not
+/// been freed. `name` must be null or a valid pointer to a NUL-terminated C string.
 #[no_mangle]
 pub unsafe extern "C" fn pyopt_get_fn_ptr(
     engine: *const CompiledEngine,
@@ -160,6 +170,10 @@ pub unsafe extern "C" fn pyopt_get_fn_ptr(
 }
 
 /// Frees a `CompiledEngine` and its JIT code memory.
+///
+/// # Safety
+/// `engine` must be null or a valid pointer previously returned by `pyopt_compile_source`,
+/// and must not be freed more than once or dereferenced after this call.
 #[no_mangle]
 pub unsafe extern "C" fn pyopt_engine_free(engine: *mut CompiledEngine) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
