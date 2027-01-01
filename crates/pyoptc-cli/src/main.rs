@@ -49,7 +49,7 @@ fn check_rt_trap() {
 }
 
 fn usage() {
-    println!("pyoptc - Python Optimizing Compiler (v0.1.0)");
+    println!("pyoptc - Python Optimizing Compiler (v0.1.1)");
     println!("Compile typed Python functions to native machine code via Rust + Cranelift.");
     println!();
     println!("Usage:");

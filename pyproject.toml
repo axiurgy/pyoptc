@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyoptc"
-version = "0.1.0"
+version = "0.1.1"
 description = "Experimental Rust and Cranelift native acceleration for explicitly typed Python functions"
 readme = "README.md"
 requires-python = ">=3.9"

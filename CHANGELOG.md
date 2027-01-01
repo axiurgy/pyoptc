@@ -2,6 +2,15 @@
 
 All notable changes to pyoptc are documented in this file.
 
+## [0.1.1] - 2027-01-02
+### Fixed
+- **Identity-Aware Buffer Aliasing:** Deduplicated buffer marshaling by `(id(arg), kind)` in `CompiledFunction.__call__`, preserving Python object-identity mutation semantics and single writeback across aliased `list` and buffer parameters.
+- **Negative Integer Exponentiation:** Trapped `0 ** neg` with `ZeroDivisionError` and `base ** neg` with `ValueError` in `pyopt_pow_i64` instead of silently returning `0`.
+- **Float Division & `Float -> Int` Conversions:** Added `0.0` denominator traps (`ZeroDivisionError`) for float `/` and `//`, and guarded `int(float)` conversions against `NaN` (`ValueError`) and `+/-inf` or out-of-range values (`OverflowError`).
+- **Deterministic Shift Semantics:** Trapped negative shift counts (`ValueError`) and saturated shifts `>= 64` deterministically across x86_64 and ARM64.
+- **Strict Input Validation & Lints:** Enforced `operator.index` and `numbers.Real` validation on scalar and list entry points (rejecting silent float/string truncation with `TypeError`), added `# Safety` FFI docs, and resolved Clippy warnings.
+- **Documentation Alignment:** Reconciled `README.md` `pyperformance` figures with `benchmarks/results/pyperformance_suite_results.json` and documented v0.1 semantic boundaries.
+
 ## [0.1.0] - 2027-01-01
 ### Added
 - **3-crate Rust workspace** (`pyoptc-rt`, `pyoptc-compiler`, `pyoptc-cli`) with pure-Rust `rustpython-parser` frontend and `cranelift-jit 0.139.1` SSA backend.

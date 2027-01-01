@@ -9,7 +9,7 @@
 [![Cross-OS CI](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-blue)](#cross-platform-support)
 [![Python](https://img.shields.io/badge/python-3.9%20--%203.14%2B-3776ab)](#cross-platform-support)
 [![Rust](https://img.shields.io/badge/compiler-Rust%20%2B%20Cranelift-orange)](#architecture)
-[![Status](https://img.shields.io/badge/status-v0.1.0%20working%20prototype-brightgreen)](#current-status--honest-scope)
+[![Status](https://img.shields.io/badge/status-v0.1.1%20working%20prototype-brightgreen)](#current-status--honest-scope)
 
 ---
 
