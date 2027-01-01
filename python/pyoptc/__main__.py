@@ -11,7 +11,7 @@ from pyoptc.auto import run_script
 
 def _print_help(stream) -> None:
     print(
-        """pyoptc - Python Optimizing Compiler (v0.1.0)
+        """pyoptc - Python Optimizing Compiler (v0.1.1)
 Compile typed Python hot paths to native machine code via Rust + Cranelift.
 
 Usage:

@@ -604,14 +604,14 @@ dependencies = [
 
 [[package]]
 name = "pyoptc-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pyoptc-compiler",
 ]
 
 [[package]]
 name = "pyoptc-compiler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "pyoptc-rt"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "quote"
