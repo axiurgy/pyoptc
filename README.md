@@ -4,7 +4,7 @@
 
 > **First Release by [Axiurgy](https://github.com/Axiurgy):** An open-source systems engineering initiative started by **[IDevSec](https://idevsec.com)** to accelerate and modernize slow developer tools and runtimes into high-speed native performance. Created by **Saurav Kumar (`@cyberhavik`)**.
 
-> **End Goal:** Serve as a drop-in, cross-platform **internal native compiler for the Python ecosystem** - reading and working like `rustc` and `mypyc`, so Python libraries, AI/ML pipelines, scientific tools, and backend services can achieve Rust-class CPU throughput, GIL-free multi-core scaling, and low memory usage **without rewriting Python codebases in Rust or C++**.
+> **Direction:** pyoptc is an experimental native compiler for explicitly typed, performance-critical Python functions. It intends to challenge established Python compilation tools over time; v0.1.0 is a narrow developer preview, not a drop-in optimizer for arbitrary Python applications. See [`VISION.md`](VISION.md), [`ROADMAP.md`](ROADMAP.md), and [`COMPETITIVE_ANALYSIS.md`](COMPETITIVE_ANALYSIS.md).
 
 [![Cross-OS CI](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-blue)](#cross-platform-support)
 [![Python](https://img.shields.io/badge/python-3.9%20--%203.14%2B-3776ab)](#cross-platform-support)
@@ -33,18 +33,18 @@ All benchmarks below were measured live on **Fedora 44 Linux x86_64 (8 cores), C
 
 | Official `pyperformance` Benchmark | Before Opt (CPython 3.14.11) | After Opt (pyoptc v0.1.0) | Measured Speedup |
 |---|---:|---:|---:|
-| **`bm_nqueens` (N=8)** *(backtracking vs. brute-force)* | 95.50 ms | **0.16 ms** | **607.8x** |
-| **`bm_scimark` (LU 100×100)** | 140.12 ms | **0.39 ms** | **359.2x** |
-| **`bm_scimark` (SOR 100×100×100)** | 1,346.37 ms | **4.99 ms** | **269.7x** |
-| **`bm_scimark` (SparseMM 1,000×)** | 809.52 ms | **9.55 ms** | **84.8x** |
-| **`bm_spectral_norm` (N=130)** | 130.80 ms | **1.86 ms** | **70.4x** |
-| **`bm_scimark` (MonteCarlo 250k)** | 191.73 ms | **4.39 ms** | **43.7x** |
-| **`bm_fannkuch` (N=9)** | 473.68 ms | **19.96 ms** | **23.7x** |
-| **`bm_nbody` (20k steps)** | 135.87 ms | **11.02 ms** | **12.3x** |
-| **Geometric Mean (All 8)** | **1.0x** | - | **90.5x** |
+| **`bm_nqueens` (N=8)** *(backtracking vs. brute-force)* | 88.21 ms | **0.14 ms** | **650.0x** |
+| **`bm_scimark` (LU 100×100)** | 130.55 ms | **0.36 ms** | **364.2x** |
+| **`bm_scimark` (SOR 100×100×100)** | 1,310.31 ms | **4.98 ms** | **263.1x** |
+| **`bm_scimark` (SparseMM 1,000×)** | 772.51 ms | **8.37 ms** | **92.2x** |
+| **`bm_spectral_norm` (N=130)** | 117.56 ms | **1.65 ms** | **71.4x** |
+| **`bm_scimark` (MonteCarlo 250k)** | 178.67 ms | **4.39 ms** | **40.7x** |
+| **`bm_fannkuch` (N=9)** | 431.45 ms | **19.88 ms** | **21.7x** |
+| **`bm_nbody` (20k steps)** | 124.34 ms | **10.73 ms** | **11.6x** |
+| **Geometric Mean (All 8)** | **1.0x** | - | **89.7x** |
 
-*Transparency notes:*
-- All 8 kernels JIT-compiled in **19.38 ms** total and matched reference outputs (`max_err < 1e-10` / exact integer match).
+*Transparency notes (aligned with `benchmarks/results/pyperformance_suite_results.json`):*
+- All 8 kernels JIT-compiled in **18.58 ms** total and matched reference outputs (`max_err < 1e-10` / exact integer match).
 - These 8 kernels cover the **numeric, scientific, and algorithmic subset** of `python/pyperformance` supported by v0.1.0 (web frameworks, regex, JSON, ORM, and async benchmarks are planned for later phases).
 - `bm_nqueens` combines native compilation with iterative backtracking; across the 7 strict 1-to-1 identical-algorithm benchmarks, geometric mean speedup is **~67.4x**.
 
@@ -70,7 +70,7 @@ Each public repo ran in completely isolated fresh processes for **5 full minutes
 
 ## Quick Start
 
-> **Important v0.1.0 Semantic Boundary (`i64` vs. Python `BigInt`):** Compiled `int` values use native **signed 64-bit integers (`i64`, range `-(2^63)` to `2^63 - 1`)** for Rust-class loop speed. Intermediate `+`, `-`, `*`, and `**` wrap in 64-bit two's complement instead of promoting to arbitrary-precision `BigInt`, while `//` and `%` trap cleanly (`ZeroDivisionError` / `OverflowError`). Do not use compiled `int` functions for >64-bit cryptography or arbitrary-precision math in v0.1.0.
+> **Important v0.1.0 Semantic Boundaries (`i64`, Division, Shifts, Types):** Compiled `int` values use native **signed 64-bit integers (`i64`, range `-(2^63)` to `2^63 - 1`)** for Rust-class loop speed. Intermediate `+`, `-`, `*`, and `**` wrap in 64-bit two's complement instead of promoting to arbitrary-precision `BigInt`. Integer `//` and `%` trap with `ZeroDivisionError` / `OverflowError`, float `/` and `//` trap with `ZeroDivisionError` on `0.0`, negative integer exponents (`2 ** -1`) trap with `ValueError` (`ZeroDivisionError` for `0 ** -1`), negative shift counts trap with `ValueError` (shifts `>= 64` saturate deterministically), and scalar/buffer entry points reject mismatched types with `TypeError` instead of silent truncation. Do not use compiled `int` functions for >64-bit cryptography or arbitrary-precision math in v0.1.0.
 
 ### 1. Install (Prebuilt Wheel or From Source)
 ```bash
@@ -99,8 +99,8 @@ import pyoptc.auto
 pyoptc.auto.install_import_hook()
 ```
 
-### 3. Explicit Strict Mode (`@pyoptc.compile`)
-Use `@pyoptc.compile` when you want strict fail-closed validation on a specific hot function:
+### 3. Explicit Compilation (`@pyoptc.compile`)
+In v0.1.0, `@pyoptc.compile` validates a function against the supported static subset and raises `PyOptcError` when it cannot compile. Named `strict` and `fast` modes are planned for v0.2; see [`ROADMAP.md`](ROADMAP.md).
 ```python
 import numpy as np
 import pyoptc
@@ -165,7 +165,7 @@ pyoptc/
 ## Current Status & Honest Scope
 
 - **Implemented (v0.1.0):** `int` (`i64`), `float` (`f64`), `bool`, zero-copy `list[int]`/`list[float]`/NumPy buffers, `if`/`elif`/`else`, `while`, `for ... in range(...)`, `for x in buf`, `break`/`continue`, recursion, inline Python-exact `//` and `%`, `pyopt check` body diagnostics, cross-version C-ABI bridge, GIL-free multi-threaded execution.
-- **Next Milestones:** AOT `.so`/`.pyd` emission (removing the ~5–6 MB in-process JIT RAM footprint), flat Python classes/structs (no `__dict__`), SSO strings & dicts, exception unwinding, and optional LLVM `-O3` SIMD release backend.
+- **Next Milestones:** See [`ROADMAP.md`](ROADMAP.md) for the v0.2 trust and correctness gates, v0.3 performance evidence, and v0.4 native deployment goals.
 
 ## Authors & License
 

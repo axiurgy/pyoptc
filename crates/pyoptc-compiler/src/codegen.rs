@@ -534,7 +534,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn compile_if(&mut self, if_stmt: &ast::StmtIf) -> Result<(), Vec<Diagnostic>> {
         let (cond_v, cond_ty) = self.compile_expr(&if_stmt.test)?;
-        let cond_bool = self.to_bool(cond_v, cond_ty);
+        let cond_bool = self.emit_to_bool(cond_v, cond_ty);
 
         let then_block = self.builder.create_block();
         let else_block = self.builder.create_block();
@@ -604,7 +604,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.builder.switch_to_block(header);
 
         let (cond_v, cond_ty) = self.compile_expr(&w.test)?;
-        let cond_bool = self.to_bool(cond_v, cond_ty);
+        let cond_bool = self.emit_to_bool(cond_v, cond_ty);
         self.builder.ins().brif(cond_bool, body, &[], exit, &[]);
 
         let pre_body_vars = self.vars.clone();
@@ -1092,7 +1092,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     },
                     UnaryOp::UAdd => Ok((v, ty)),
                     UnaryOp::Not => {
-                        let b = self.to_bool(v, ty);
+                        let b = self.emit_to_bool(v, ty);
                         let zero = self.builder.ins().iconst(types::I8, 0);
                         let inv = self.builder.ins().icmp(IntCC::Equal, b, zero);
                         Ok((inv, PyType::Bool))
@@ -1143,7 +1143,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let done_block = self.builder.create_block();
                 for (i, val_expr) in bo.values.iter().enumerate() {
                     let (v, t) = self.compile_expr(val_expr)?;
-                    let b = self.to_bool(v, t);
+                    let b = self.emit_to_bool(v, t);
                     self.builder.def_var(res_var, b);
                     if i + 1 < bo.values.len() {
                         let next_block = self.builder.create_block();
@@ -1165,7 +1165,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Expr::IfExp(ie) => {
                 // Short-circuit lowering: only evaluate the selected branch.
                 let (cond_v, cond_t) = self.compile_expr(&ie.test)?;
-                let cond_b = self.to_bool(cond_v, cond_t);
+                let cond_b = self.emit_to_bool(cond_v, cond_t);
 
                 let then_block = self.builder.create_block();
                 let then_tail = self.builder.create_block();
@@ -1235,10 +1235,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         rt: PyType,
         offset: usize,
     ) -> Result<(Value, PyType), Vec<Diagnostic>> {
-        // True division `/` always produces float in Python
+        // True division `/` always produces float in Python and traps on 0.0
         if matches!(op, Operator::Div) {
             let lf = self.coerce_scalar(lv, lt, PyType::Float, offset)?;
             let rf = self.coerce_scalar(rv, rt, PyType::Float, offset)?;
+            let zero_f = self.builder.ins().f64const(0.0);
+            let is_zero = self.builder.ins().fcmp(FloatCC::Equal, rf, zero_f);
+            let zero_trap = self.builder.create_block();
+            let div_ok = self.builder.create_block();
+            self.builder
+                .ins()
+                .brif(is_zero, zero_trap, &[], div_ok, &[]);
+
+            self.builder.switch_to_block(zero_trap);
+            self.builder.seal_block(zero_trap);
+            self.emit_trap_and_return(pyoptc_rt::RT_ERR_ZERO_DIV);
+
+            self.builder.switch_to_block(div_ok);
+            self.builder.seal_block(div_ok);
             return Ok((self.builder.ins().fdiv(lf, rf), PyType::Float));
         }
 
@@ -1251,6 +1265,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Operator::Sub => self.builder.ins().fsub(lf, rf),
                 Operator::Mult => self.builder.ins().fmul(lf, rf),
                 Operator::FloorDiv => {
+                    let zero_f = self.builder.ins().f64const(0.0);
+                    let is_zero = self.builder.ins().fcmp(FloatCC::Equal, rf, zero_f);
+                    let zero_trap = self.builder.create_block();
+                    let div_ok = self.builder.create_block();
+                    self.builder
+                        .ins()
+                        .brif(is_zero, zero_trap, &[], div_ok, &[]);
+
+                    self.builder.switch_to_block(zero_trap);
+                    self.builder.seal_block(zero_trap);
+                    self.emit_trap_and_return(pyoptc_rt::RT_ERR_ZERO_DIV);
+
+                    self.builder.switch_to_block(div_ok);
+                    self.builder.seal_block(div_ok);
                     let q = self.builder.ins().fdiv(lf, rf);
                     self.builder.ins().floor(q)
                 }
@@ -1330,13 +1358,79 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Operator::Pow => {
                 let fref = self.module.declare_func_in_func(self.rt.pow_i64, self.builder.func);
                 let call = self.builder.ins().call(fref, &[li, ri]);
-                self.builder.inst_results(call)[0]
+                let pow_val = self.builder.inst_results(call)[0];
+                let has_err_ref = self
+                    .module
+                    .declare_func_in_func(self.rt.has_error, self.builder.func);
+                let err_call = self.builder.ins().call(has_err_ref, &[]);
+                let has_err = self.builder.inst_results(err_call)[0];
+                let trap_blk = self.builder.create_block();
+                let ok_blk = self.builder.create_block();
+                self.builder
+                    .ins()
+                    .brif(has_err, trap_blk, &[], ok_blk, &[]);
+
+                self.builder.switch_to_block(trap_blk);
+                self.builder.seal_block(trap_blk);
+                self.emit_sentinel_return();
+
+                self.builder.switch_to_block(ok_blk);
+                self.builder.seal_block(ok_blk);
+                pow_val
             }
             Operator::BitAnd => self.builder.ins().band(li, ri),
             Operator::BitOr => self.builder.ins().bor(li, ri),
             Operator::BitXor => self.builder.ins().bxor(li, ri),
-            Operator::LShift => self.builder.ins().ishl(li, ri),
-            Operator::RShift => self.builder.ins().sshr(li, ri),
+            Operator::LShift | Operator::RShift => {
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                let neg_shift = self.builder.ins().icmp(IntCC::SignedLessThan, ri, zero);
+                let neg_trap = self.builder.create_block();
+                let non_neg = self.builder.create_block();
+                self.builder
+                    .ins()
+                    .brif(neg_shift, neg_trap, &[], non_neg, &[]);
+
+                self.builder.switch_to_block(neg_trap);
+                self.builder.seal_block(neg_trap);
+                self.emit_trap_and_return(pyoptc_rt::RT_ERR_VALUE);
+
+                self.builder.switch_to_block(non_neg);
+                self.builder.seal_block(non_neg);
+                let max_shift = self.builder.ins().iconst(types::I64, 64);
+                let ge_64 = self
+                    .builder
+                    .ins()
+                    .icmp(IntCC::SignedGreaterThanOrEqual, ri, max_shift);
+                let ovf_blk = self.builder.create_block();
+                let norm_blk = self.builder.create_block();
+                let done_blk = self.builder.create_block();
+                self.builder.append_block_param(done_blk, types::I64);
+                self.builder
+                    .ins()
+                    .brif(ge_64, ovf_blk, &[], norm_blk, &[]);
+
+                self.builder.switch_to_block(ovf_blk);
+                self.builder.seal_block(ovf_blk);
+                let sat_val = if matches!(op, Operator::LShift) {
+                    self.builder.ins().iconst(types::I64, 0)
+                } else {
+                    self.builder.ins().sshr_imm_s(li, 63)
+                };
+                self.builder.ins().jump(done_blk, &[sat_val.into()]);
+
+                self.builder.switch_to_block(norm_blk);
+                self.builder.seal_block(norm_blk);
+                let shifted = if matches!(op, Operator::LShift) {
+                    self.builder.ins().ishl(li, ri)
+                } else {
+                    self.builder.ins().sshr(li, ri)
+                };
+                self.builder.ins().jump(done_blk, &[shifted.into()]);
+
+                self.builder.switch_to_block(done_blk);
+                self.builder.seal_block(done_blk);
+                self.builder.block_params(done_blk)[0]
+            }
             _ => {
                 return Err(self.err(
                     offset,
@@ -1584,8 +1678,45 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let iv = self.builder.ins().uextend(types::I64, val);
                 Ok(self.builder.ins().fcvt_from_sint(types::F64, iv))
             }
-            (PyType::Float, PyType::Int) => Ok(self.builder.ins().fcvt_to_sint_sat(types::I64, val)),
-            (PyType::Int | PyType::Float, PyType::Bool) => Ok(self.to_bool(val, from)),
+            (PyType::Float, PyType::Int) => {
+                // Guard against NaN (`ValueError`) and +/-inf or out-of-range (`OverflowError`).
+                // In IEEE 754 f64, -2^63 and +2^63 are exact; valid i64 range is [-2^63, 2^63).
+                let is_nan = self.builder.ins().fcmp(FloatCC::Unordered, val, val);
+                let nan_trap = self.builder.create_block();
+                let not_nan = self.builder.create_block();
+                self.builder
+                    .ins()
+                    .brif(is_nan, nan_trap, &[], not_nan, &[]);
+
+                self.builder.switch_to_block(nan_trap);
+                self.builder.seal_block(nan_trap);
+                self.emit_trap_and_return(pyoptc_rt::RT_ERR_VALUE);
+
+                self.builder.switch_to_block(not_nan);
+                self.builder.seal_block(not_nan);
+                let min_f = self.builder.ins().f64const(-9223372036854775808.0);
+                let max_f = self.builder.ins().f64const(9223372036854775808.0);
+                let too_low = self.builder.ins().fcmp(FloatCC::LessThan, val, min_f);
+                let too_high = self
+                    .builder
+                    .ins()
+                    .fcmp(FloatCC::GreaterThanOrEqual, val, max_f);
+                let out_of_range = self.builder.ins().bor(too_low, too_high);
+                let ovf_trap = self.builder.create_block();
+                let ok_blk = self.builder.create_block();
+                self.builder
+                    .ins()
+                    .brif(out_of_range, ovf_trap, &[], ok_blk, &[]);
+
+                self.builder.switch_to_block(ovf_trap);
+                self.builder.seal_block(ovf_trap);
+                self.emit_trap_and_return(pyoptc_rt::RT_ERR_OVERFLOW);
+
+                self.builder.switch_to_block(ok_blk);
+                self.builder.seal_block(ok_blk);
+                Ok(self.builder.ins().fcvt_to_sint_sat(types::I64, val))
+            }
+            (PyType::Int | PyType::Float, PyType::Bool) => Ok(self.emit_to_bool(val, from)),
             _ => Err(self.err(
                 offset,
                 "PYOPT-CAST01",
@@ -1594,7 +1725,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    fn to_bool(&mut self, val: Value, ty: PyType) -> Value {
+    fn emit_to_bool(&mut self, val: Value, ty: PyType) -> Value {
         match ty {
             PyType::Bool => val,
             PyType::Int => {
@@ -1637,7 +1768,7 @@ def sum_squares(xs: list[int]) -> int:
         let engine = compile_source(src, "test.py").expect("compile");
         let ptr = engine.get_fn_ptr("sum_squares").unwrap();
         let f: extern "C" fn(*const i64, i64) -> i64 = unsafe { mem::transmute(ptr) };
-        let data = vec![1i64, 2, 3, 4, 5];
+        let data = [1i64, 2, 3, 4, 5];
         assert_eq!(f(data.as_ptr(), data.len() as i64), 55);
     }
 
@@ -1655,8 +1786,8 @@ def dot(a: list[float], b: list[float]) -> float:
         let ptr = engine.get_fn_ptr("dot").unwrap();
         let f: extern "C" fn(*const f64, i64, *const f64, i64) -> f64 =
             unsafe { mem::transmute(ptr) };
-        let a = vec![1.5, 2.0, 3.0];
-        let b = vec![2.0, 4.0, 5.0];
+        let a = [1.5, 2.0, 3.0];
+        let b = [2.0, 4.0, 5.0];
         assert!((f(a.as_ptr(), 3, b.as_ptr(), 3) - 26.0).abs() < 1e-12);
     }
 
@@ -1895,7 +2026,7 @@ def safe_idx_guard(xs: list[int], i: int) -> int:
         assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
         assert_eq!(sdiv(10, 2), 5);
 
-        let arr = vec![7i64, 8, 9];
+        let arr = [7i64, 8, 9];
         assert_eq!(sidx(arr.as_ptr(), 3, 99), -99);
         assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
         assert_eq!(sidx(arr.as_ptr(), 3, 1), 8);
@@ -1988,5 +2119,87 @@ def range_reassign(n: int) -> int:
         // 0 + 1 + 2 + 3 + 4 == 10 (would infinite-loop if `i = 0` mutated induction counter)
         assert_eq!(f(5), 10);
         assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
+    }
+
+    #[test]
+    fn traps_on_neg_pow_float_div_zero_and_deterministic_shifts() {
+        let src = r#"
+def ipow(a: int, b: int) -> int:
+    return a ** b
+
+def fdiv(a: float, b: float) -> float:
+    return a / b
+
+def ffdiv(a: float, b: float) -> float:
+    return a // b
+
+def shl(a: int, b: int) -> int:
+    return a << b
+
+def shr(a: int, b: int) -> int:
+    return a >> b
+"#;
+        let eng = compile_source(src, "phase2.py").expect("compile phase2");
+        let ipow: extern "C" fn(i64, i64) -> i64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("ipow").unwrap()) };
+        let fdiv: extern "C" fn(f64, f64) -> f64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("fdiv").unwrap()) };
+        let ffdiv: extern "C" fn(f64, f64) -> f64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("ffdiv").unwrap()) };
+        let shl: extern "C" fn(i64, i64) -> i64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("shl").unwrap()) };
+        let shr: extern "C" fn(i64, i64) -> i64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("shr").unwrap()) };
+
+        pyoptc_rt::pyopt_rt_clear_error();
+        assert_eq!(ipow(2, -1), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_VALUE);
+        assert_eq!(ipow(0, -1), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_ZERO_DIV);
+
+        assert_eq!(fdiv(1.0, 0.0), 0.0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_ZERO_DIV);
+        assert_eq!(fdiv(1.0, -0.0), 0.0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_ZERO_DIV);
+        assert_eq!(ffdiv(1.0, 0.0), 0.0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_ZERO_DIV);
+        assert_eq!(ffdiv(-7.0, 2.0), -4.0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
+
+        assert_eq!(shl(1, -1), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_VALUE);
+        assert_eq!(shr(8, -1), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_VALUE);
+        assert_eq!(shl(1, 64), 0);
+        assert_eq!(shr(8, 100), 0);
+        assert_eq!(shr(-8, 100), -1);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
+    }
+
+    #[test]
+    fn traps_on_float_to_int_nan_and_overflow() {
+        let src = r#"
+def to_i(x: float) -> int:
+    return int(x)
+"#;
+        let eng = compile_source(src, "f2i.py").expect("compile f2i");
+        let to_i: extern "C" fn(f64) -> i64 =
+            unsafe { mem::transmute(eng.get_fn_ptr("to_i").unwrap()) };
+
+        pyoptc_rt::pyopt_rt_clear_error();
+        assert_eq!(to_i(-3.9), -3);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_NONE);
+
+        assert_eq!(to_i(f64::NAN), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_VALUE);
+
+        assert_eq!(to_i(f64::INFINITY), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_OVERFLOW);
+
+        assert_eq!(to_i(f64::NEG_INFINITY), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_OVERFLOW);
+
+        assert_eq!(to_i(1e20), 0);
+        assert_eq!(pyoptc_rt::pyopt_rt_take_error(), pyoptc_rt::RT_ERR_OVERFLOW);
     }
 }

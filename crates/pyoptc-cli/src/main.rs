@@ -7,7 +7,8 @@ use std::process;
 
 use pyoptc_compiler::{
     check_source, compile_source, pyopt_rt_clear_error, pyopt_rt_take_error, PyType, RT_ERR_INDEX,
-    RT_ERR_NONE, RT_ERR_OVERFLOW, RT_ERR_RANGE_STEP, RT_ERR_RECURSION, RT_ERR_ZERO_DIV,
+    RT_ERR_NONE, RT_ERR_OVERFLOW, RT_ERR_RANGE_STEP, RT_ERR_RECURSION, RT_ERR_VALUE,
+    RT_ERR_ZERO_DIV,
 };
 
 fn parse_i64_arg(arg: &str, idx: usize) -> i64 {
@@ -36,9 +37,10 @@ fn check_rt_trap() {
         let msg = match err {
             RT_ERR_INDEX => "IndexError: buffer index out of range",
             RT_ERR_ZERO_DIV => "ZeroDivisionError: integer division or modulo by zero",
-            RT_ERR_OVERFLOW => "OverflowError: integer division overflow (i64::MIN // -1)",
+            RT_ERR_OVERFLOW => "OverflowError: integer overflow (result out of 64-bit signed range)",
             RT_ERR_RANGE_STEP => "ValueError: range() arg 3 must not be zero",
             RT_ERR_RECURSION => "RecursionError: maximum recursion depth exceeded",
+            RT_ERR_VALUE => "ValueError: invalid value for native operation",
             _ => "RuntimeError: native trap",
         };
         eprintln!("error: {}", msg);

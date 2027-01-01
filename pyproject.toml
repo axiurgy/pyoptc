@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pyoptc"
 version = "0.1.0"
-description = "Python Optimizing Compiler by Axiurgy (initiated by IDevSec) - Cross-platform Rust + Cranelift native compilation layer for the Python ecosystem"
+description = "Experimental Rust and Cranelift native acceleration for explicitly typed Python functions"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"

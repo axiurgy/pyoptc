@@ -12,6 +12,8 @@ import array
 import ast
 import ctypes
 import inspect
+import numbers
+import operator
 import os
 import platform
 import textwrap
@@ -27,6 +29,7 @@ _RT_ERR_ZERO_DIV = 2
 _RT_ERR_OVERFLOW = 3
 _RT_ERR_RANGE_STEP = 4
 _RT_ERR_RECURSION = 5
+_RT_ERR_VALUE = 6
 
 _READONLY_BUILTINS = frozenset({"len", "abs", "min", "max", "int", "float", "range"})
 
@@ -176,11 +179,17 @@ def _detect_mutated_params(src: str) -> set[str]:
     return mutated
 
 
-def _check_i64_range(val: int) -> int:
-    iv = int(val)
+def _check_i64_range(val: Any) -> int:
+    iv = operator.index(val)
     if iv < _I64_MIN or iv > _I64_MAX:
         raise OverflowError(f"integer value {iv} is out of signed 64-bit range")
     return iv
+
+
+def _check_f64(val: Any) -> float:
+    if not isinstance(val, numbers.Real):
+        raise TypeError(f"expected float or int, got {type(val).__name__}")
+    return float(val)
 
 
 def _is_exact_numpy_ndarray(obj: Any) -> bool:
@@ -300,36 +309,44 @@ class CompiledFunction:
         keepalive: list[Any] = []
         views: list[memoryview] = []
         list_writebacks: list[tuple[list[Any], Any]] = []
+        effective_writable: dict[tuple[int, str], bool] = {}
+        for arg, kind, writable in zip(args, self._param_kinds, self._param_writable):
+            if kind in ("buf_i64", "buf_f64"):
+                key = (id(arg), kind)
+                effective_writable[key] = effective_writable.get(key, False) or writable
+
+        marshaled_buffers: dict[tuple[int, str], tuple[Any, int]] = {}
         with self._state_lock:
             if self._closed or not self._engine_ptr:
                 raise PyOptcError(f"compiled function `{self.__name__}` has been closed")
             self._active_calls += 1
         try:
-            for arg, kind, writable in zip(args, self._param_kinds, self._param_writable):
+            for arg, kind, _writable in zip(args, self._param_kinds, self._param_writable):
                 if kind == "i64":
                     c_args.append(_check_i64_range(arg))
                 elif kind == "f64":
-                    c_args.append(float(arg))
+                    c_args.append(_check_f64(arg))
                 elif kind == "bool":
                     c_args.append(1 if arg else 0)
-                elif kind == "buf_i64":
-                    ptr, length, owner, mv = _marshal_buffer_i64(arg, writable)
+                elif kind in ("buf_i64", "buf_f64"):
+                    key = (id(arg), kind)
+                    cached = marshaled_buffers.get(key)
+                    if cached is not None:
+                        ptr, length = cached
+                    else:
+                        is_writable = effective_writable[key]
+                        if kind == "buf_i64":
+                            ptr, length, owner, mv = _marshal_buffer_i64(arg, is_writable)
+                        else:
+                            ptr, length, owner, mv = _marshal_buffer_f64(arg, is_writable)
+                        marshaled_buffers[key] = (ptr, length)
+                        keepalive.append(owner)
+                        if mv is not None:
+                            views.append(mv)
+                        elif is_writable and isinstance(arg, list):
+                            list_writebacks.append((arg, owner))
                     c_args.append(ptr)
                     c_args.append(length)
-                    keepalive.append(owner)
-                    if mv is not None:
-                        views.append(mv)
-                    elif writable and isinstance(arg, list):
-                        list_writebacks.append((arg, owner))
-                elif kind == "buf_f64":
-                    ptr, length, owner, mv = _marshal_buffer_f64(arg, writable)
-                    c_args.append(ptr)
-                    c_args.append(length)
-                    keepalive.append(owner)
-                    if mv is not None:
-                        views.append(mv)
-                    elif writable and isinstance(arg, list):
-                        list_writebacks.append((arg, owner))
                 else:
                     raise PyOptcError(f"Unsupported parameter kind: {kind}")
 
@@ -358,11 +375,13 @@ class CompiledFunction:
             if err_code == _RT_ERR_ZERO_DIV:
                 raise ZeroDivisionError("integer division or modulo by zero")
             if err_code == _RT_ERR_OVERFLOW:
-                raise OverflowError("integer division overflow (i64::MIN // -1)")
+                raise OverflowError("integer overflow (result out of 64-bit signed range)")
             if err_code == _RT_ERR_RANGE_STEP:
                 raise ValueError("range() arg 3 must not be zero")
             if err_code == _RT_ERR_RECURSION:
                 raise RecursionError("maximum recursion depth exceeded")
+            if err_code == _RT_ERR_VALUE:
+                raise ValueError("invalid value for native operation")
             raise PyOptcError(f"native runtime trap code {err_code}")
 
         if self._ret_kind == "bool":
