@@ -1,0 +1,36 @@
+# Rust build artifacts
+/target/
+
+# Python caches, environments & compiled native copies
+**/__pycache__/
+*.pyc
+*.pyo
+*.so
+*.dylib
+*.dll
+*.pyd
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyopt-cache/
+
+# Local secrets, OS & editor files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local AI agent instructions & session files
+AGENTS.md
+RULES.md
+GEMINI.md
+CLAUDE.md

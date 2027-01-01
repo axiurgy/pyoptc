@@ -1,0 +1,28 @@
+# pyoptc - LLM / Agent Project Summary
+
+> pyoptc (Python Optimizing Compiler) is the first release by Axiurgy (initiated and supported by IDevSec, created by Saurav Kumar / @cyberhavik). It is an Apache-2.0 licensed, cross-platform Rust + Cranelift native compiler for the Python ecosystem.
+
+## How Humans & AI Agents Use pyoptc
+- Install: `pip install pyoptc` (or `cargo build --release --workspace` from source).
+- Zero-edit whole-project run: `python -m pyoptc main.py` or `pyoptc-run main.py` (compiles eligible loop/recursive typed functions in `main.py` and all imported user modules, skipping stdlib/`site-packages`, falling back to Python on unsupported constructs).
+- Opt-in import hook: `PYOPTC_AUTO=1 python main.py` (via `pyoptc_auto.pth`) or `import pyoptc.auto; pyoptc.auto.install_import_hook()` at the top of `main.py`.
+- Strict fail-closed mode: `import pyoptc` and decorate with `@pyoptc.compile`; validate files with `python -m pyoptc --check file.py` or `pyoptc check file.py`.
+- CLI Help: `python -m pyoptc --help` or `pyoptc --help`.
+
+## Key Facts
+- Implementation: Rust 3-crate workspace (`crates/pyoptc-rt`, `crates/pyoptc-compiler`, `crates/pyoptc-cli` -> `pyoptc` CLI) + Python package (`python/pyoptc`, `python/pyoptc/auto.py`, `python/pyoptc/__main__.py`).
+- Supported v1 static subset: `int` (`i64`), `float` (`f64`), `bool`, `None` return, zero-copy `list[int]` / `list[float]` / `numpy.ndarray` / `array.array('q'|'d')` buffers, `if`/`elif`/`else`, `while`, `for ... in range(...)`, `for x in buf`, `break`/`continue`, recursion (depth-guarded), Python-exact `//` and `%`.
+- Parser & Backend: `rustpython-parser 0.4` -> Cranelift `0.139.1` SSA JIT.
+- Cross-OS & Cross-Version ABI: Compiled as a C-ABI `cdylib` (`libpyoptc_compiler.so` / `.dll` / `.dylib`) loaded via `ctypes.CFUNCTYPE` across Python 3.9–3.14+ (no `Python.h` version lock-in, automatic GIL release, zero-copy NumPy/`array.array` buffers).
+- Verified v0.1.0 Benchmarks (CPython 3.14.11, Fedora 44 x86_64):
+  - Official `github.com/python/pyperformance` (8 numeric/scientific kernels): 90.5x geometric mean speedup (12.3x–607.8x), 100% exact outputs.
+  - 15-minute production soak (5 min/repo): `karpathy/minbpe` 28.3x, `bottlepy/bottle` 2.09x (3.15M WSGI requests), `python/pyperformance` SciMark SOR 291.8x - 0 crashes, 0 errors, 0 memory leaks.
+  - 4-thread concurrent web load: 81.8x faster than GIL-blocked CPython (695% vs. 98.9% CPU utilization).
+  - 2M `float64` buffer memory: 15.26 MB vs. 61.04 MB in CPython `list[float]` (4.00x less RAM).
+
+## Important Files
+- `README.md`: Overview, embedded Before/After charts, quick start.
+- `ARCHITECTURE.md`: Full technical blueprint, Mermaid diagrams, and Phase 0–6 design.
+- `QUICKSTART.md`: 2-minute build and usage guide.
+- `ROADMAP.md`: Phased milestones toward full Python ecosystem adoption.
+- `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE` (Apache-2.0).

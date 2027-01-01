@@ -1,0 +1,64 @@
+{
+  "host": "Linux x86_64 (8 cores)",
+  "python": "CPython 3.14.11",
+  "compile_ms": 18.58,
+  "geomean_speedup": 89.72,
+  "benchmarks": [
+    {
+      "name": "bm_scimark_sor",
+      "label": "bm_scimark (SOR)",
+      "before_ms": 1310.307900996122,
+      "after_ms": 4.980120997061022,
+      "speedup": 263.10764372379504
+    },
+    {
+      "name": "bm_scimark_sparse",
+      "label": "bm_scimark (SparseMM)",
+      "before_ms": 772.5101489995723,
+      "after_ms": 8.374899996852037,
+      "speedup": 92.241119212163
+    },
+    {
+      "name": "bm_scimark_lu",
+      "label": "bm_scimark (LU 100x100)",
+      "before_ms": 130.55111400171882,
+      "after_ms": 0.35848400148097426,
+      "speedup": 364.17556561069443
+    },
+    {
+      "name": "bm_scimark_mc",
+      "label": "bm_scimark (MonteCarlo)",
+      "before_ms": 178.6708669969812,
+      "after_ms": 4.3875060000573285,
+      "speedup": 40.722649039031886
+    },
+    {
+      "name": "bm_spectral_norm",
+      "label": "bm_spectral_norm",
+      "before_ms": 117.5597769979504,
+      "after_ms": 1.6472799979965203,
+      "speedup": 71.36599554473479
+    },
+    {
+      "name": "bm_nbody",
+      "label": "bm_nbody (20k steps)",
+      "before_ms": 124.34224099706626,
+      "after_ms": 10.734010000305716,
+      "speedup": 11.58395054537166
+    },
+    {
+      "name": "bm_nqueens",
+      "label": "bm_nqueens (N=8)",
+      "before_ms": 88.20950500376057,
+      "after_ms": 0.1357154978904873,
+      "speedup": 649.9589683923889
+    },
+    {
+      "name": "bm_fannkuch",
+      "label": "bm_fannkuch (N=9)",
+      "before_ms": 431.45355000160635,
+      "after_ms": 19.875493002473377,
+      "speedup": 21.70781625129574
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[package]
+name = "pyoptc-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+pyoptc-rt = { path = "../pyoptc-rt" }
+rustpython-parser = "0.4.0"
+cranelift-codegen = "0.139.1"
+cranelift-frontend = "0.139.1"
+cranelift-jit = "0.139.1"
+cranelift-module = "0.139.1"
+cranelift-native = "0.139.1"

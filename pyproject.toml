@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyoptc"
+version = "0.1.0"
+description = "Python Optimizing Compiler by Axiurgy (initiated by IDevSec) - Cross-platform Rust + Cranelift native compilation layer for the Python ecosystem"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "AUTHORS.md"]
+authors = [
+    { name = "Saurav Kumar (@cyberhavik)" },
+    { name = "Axiurgy Contributors" }
+]
+keywords = ["python", "compiler", "rust", "cranelift", "jit", "performance", "native"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Compilers",
+]
+
+[project.urls]
+Homepage = "https://github.com/Axiurgy/pyoptc"
+Repository = "https://github.com/Axiurgy/pyoptc"
+Organization = "https://github.com/Axiurgy"
+Sponsor = "https://idevsec.com"
+
+[project.scripts]
+pyoptc-run = "pyoptc.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+pyoptc = ["*.so", "*.dll", "*.dylib"]
